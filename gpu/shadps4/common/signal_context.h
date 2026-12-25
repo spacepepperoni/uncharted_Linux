@@ -15,4 +15,12 @@ void IncrementRip(void* ctx, u64 length);
 
 bool IsWriteError(void* ctx);
 
+/// The registers a string instruction (rep movs) works with, to read or change.
+struct StringRegisters {
+    u64* rsi;
+    u64* rdi;
+    u64* rcx;
+};
+StringRegisters GetStringRegisters(void* ctx);
+
 } // namespace Common

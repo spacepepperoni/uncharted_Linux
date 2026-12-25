@@ -47,4 +47,16 @@ bool IsWriteError(void* ctx) {
 #endif
 }
 
+StringRegisters GetStringRegisters(void* ctx) {
+#if defined(_WIN32)
+    auto* const record = ((EXCEPTION_POINTERS*)ctx)->ContextRecord;
+    return {(u64*)&record->Rsi, (u64*)&record->Rdi, (u64*)&record->Rcx};
+#elif defined(__linux__) && defined(ARCH_X86_64)
+    auto& gregs = ((ucontext_t*)ctx)->uc_mcontext.gregs;
+    return {(u64*)&gregs[REG_RSI], (u64*)&gregs[REG_RDI], (u64*)&gregs[REG_RCX]};
+#else
+#error "Unsupported architecture"
+#endif
+}
+
 } // namespace Common
