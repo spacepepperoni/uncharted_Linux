@@ -152,7 +152,10 @@ STICK_ACTIONS = [
     ('ls_left', 'Move left', 'A'), ('ls_right', 'Move right', 'D'),
     ('rs_up', 'Look up', 'I'), ('rs_down', 'Look down', 'K'),
     ('rs_left', 'Look left', 'J'), ('rs_right', 'Look right', 'L'),
+    # Linux fork (issue #93): the left stick goes round while the key is held.
+    ('ls_ccw', 'Turn a wheel counter-clockwise', 'Z'), ('ls_cw', 'Turn a wheel clockwise', 'X'),
 ]
+WHEEL_ACTIONS = ('ls_ccw', 'ls_cw')
 DEFAULT_KEYS = {a: k for a, _t, k, _p in BUTTON_ACTIONS} | {a: k for a, _t, k in STICK_ACTIONS}
 DEFAULT_PAD = {a: p for a, _t, _k, p in BUTTON_ACTIONS}
 PAD_BUTTONS = [('a', 'A / Cross'), ('b', 'B / Circle'), ('x', 'X / Square'), ('y', 'Y / Triangle'),
@@ -501,9 +504,21 @@ def input_ini_path():
     return Path(os.environ.get('BB_INPUT_CONFIG', DATA_DIR / 'input.ini'))
 
 
+def key_bindings(s):
+    """Every action's keys: the player's, else the defaults. The wheel actions came later than the
+    others: a player who had given Z or X to something else keeps it there only."""
+    own = s.get('key_bindings') or {}
+    keys = {**DEFAULT_KEYS, **own}
+    for action in WHEEL_ACTIONS:
+        if action not in own and any(DEFAULT_KEYS[action] in (keys[other] or '').split('|')
+                                     for other in DEFAULT_KEYS if other != action):
+            keys[action] = ''
+    return keys
+
+
 def write_input_ini(s):
     """input.ini: the keyboard, mouse and controller bindings the game reads at start."""
-    keys = {**DEFAULT_KEYS, **(s.get('key_bindings') or {})}
+    keys = key_bindings(s)
     pad = {**DEFAULT_PAD, **(s.get('pad_bindings') or {})}
     lines = ['# Uncharted controls (written by the launcher, Controls page)',
              f"mouse_look={1 if s.get('mouse_look', True) else 0}",
@@ -1595,7 +1610,7 @@ class Launcher:
         self.controller_test_button.configure(state='disabled')
 
     def key_list(self, action):
-        value = (self.app.get('key_bindings') or {}).get(action, DEFAULT_KEYS[action])
+        value = key_bindings(self.app)[action]
         parts = (value.split('|') + ['', ''])[:2]
         return [p.strip() for p in parts]
 

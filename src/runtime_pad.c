@@ -166,7 +166,8 @@ static SDL_Gamepad *current_gamepad(void) {
 enum { BIND_KEY=1, BIND_MOUSE, BIND_WHEEL, BIND_LAYOUT };
 typedef struct { uint8_t kind; int32_t code; } Bind;
 typedef struct { const char *name; uint32_t ps; const char *keys; const char *pad; } Action;
-enum { A_LS_UP=16, A_LS_DOWN, A_LS_LEFT, A_LS_RIGHT, A_RS_UP, A_RS_DOWN, A_RS_LEFT, A_RS_RIGHT, ACTIONS };
+enum { A_LS_UP=16, A_LS_DOWN, A_LS_LEFT, A_LS_RIGHT, A_RS_UP, A_RS_DOWN, A_RS_LEFT, A_RS_RIGHT,
+       A_LS_CCW, A_LS_CW, ACTIONS };
 static const Action actions[ACTIONS]={
     {"cross",BTN_CROSS,"Space","a"}, {"circle",BTN_CIRCLE,"C","b"}, {"square",BTN_SQUARE,"F","x"},
     {"triangle",BTN_TRIANGLE,"E","y"}, {"l1",BTN_L1,"Q","leftshoulder"}, {"r1",BTN_R1,"G","rightshoulder"},
@@ -177,6 +178,7 @@ static const Action actions[ACTIONS]={
     {"left",BTN_LEFT,"Left|Wheel Up","dpleft"}, {"right",BTN_RIGHT,"Right|Wheel Down","dpright"},
     {"ls_up",0,"W",NULL}, {"ls_down",0,"S",NULL}, {"ls_left",0,"A",NULL}, {"ls_right",0,"D",NULL},
     {"rs_up",0,"I",NULL}, {"rs_down",0,"K",NULL}, {"rs_left",0,"J",NULL}, {"rs_right",0,"L",NULL},
+    {"ls_ccw",0,"Z",NULL}, {"ls_cw",0,"X",NULL},
 };
 #define PAD_TRIGGER_LEFT (-2)
 #define PAD_TRIGGER_RIGHT (-3)
@@ -305,6 +307,21 @@ static void log_layout_keys(void) {
 }
 static int action_down(int a, const bool *k, uint32_t mouse, uint64_t now) {
     return bind_down(&input.keys[a][0],k,mouse,now) || bind_down(&input.keys[a][1],k,mouse,now);
+}
+/* Linux fork: the wheels and valves the games have the player turn by circling the left stick
+ * (U1's U-boat hatches) had no key: the four movement keys had to be rolled quickly in a circle,
+ * which not every keyboard or player manages (issue #93). While its key is held, the stick goes
+ * round at full deflection, from the top, once in STICK_CIRCLE_US. turn: 1 clockwise,
+ * -1 counter-clockwise, 0 not held. */
+#define STICK_CIRCLE_US 750000u
+static void circle_left_stick(PadData *d, int turn, uint64_t now) {
+    static int turning;
+    static uint64_t since;
+    if (turn!=turning) { turning=turn; since=now; }
+    if (!turn) return;
+    const float angle=(float)((now-since)%STICK_CIRCLE_US)*(2.0f*SDL_PI_F/(float)STICK_CIRCLE_US);
+    d->left_x=(uint8_t)SDL_lroundf(127.5f+(float)turn*127.5f*SDL_sinf(angle));
+    d->left_y=(uint8_t)SDL_lroundf(127.5f-127.5f*SDL_cosf(angle));
 }
 
 /* ---- mouse camera ------------------------------------------------------------------------
@@ -1190,6 +1207,7 @@ static void sample_host(PadData *d) {
     const int ly=action_down(A_LS_DOWN,k,mouse,now)-action_down(A_LS_UP,k,mouse,now);
     if (lx) d->left_x=(uint8_t)(lx<0 ? 0 : 255);
     if (ly) d->left_y=(uint8_t)(ly<0 ? 0 : 255);
+    circle_left_stick(d,action_down(A_LS_CW,k,mouse,now)-action_down(A_LS_CCW,k,mouse,now),now);
     const int rx=action_down(A_RS_RIGHT,k,mouse,now)-action_down(A_RS_LEFT,k,mouse,now);
     const int ry=action_down(A_RS_DOWN,k,mouse,now)-action_down(A_RS_UP,k,mouse,now);
     if (rx) d->right_x=(uint8_t)(rx<0 ? 0 : 255);

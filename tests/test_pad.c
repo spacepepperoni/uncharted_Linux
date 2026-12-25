@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include <assert.h>
+#include <math.h>
 #include <unistd.h>
 #include "../src/runtime_pad.c"
 
@@ -42,6 +43,35 @@ static void inject(const char *path, const char *tokens) {
     fputs(tokens,f);
     fclose(f);
     usleep(25000);
+}
+
+/* Holds `key` for 1.6 s and follows the left stick: full deflection, always the same way round
+ * (turn: 1 clockwise, -1 counter-clockwise), in steps a game at 30 frames a second can follow. */
+static void turn_check(bool *held, SDL_Scancode key, int turn) {
+    PadData data;
+    held[key]=true;
+    assert(pad_read_state(1,&data)==0); /* with a controller, a key counts after 60 ms */
+    usleep(80000);
+    double last=0, total=0;
+    uint64_t started=0, now=0;
+    for (int i=0;i<50;++i) {
+        assert(pad_read_state(1,&data)==0);
+        now=now_us();
+        const double x=data.left_x-127.5, y=127.5-data.left_y, angle=atan2(x,y);
+        assert(x*x+y*y>126.0*126.0 && x*x+y*y<129.0*129.0);
+        if (!i) { started=now; assert(y>70 && x*turn>=-1); /* from the top, the right way */ }
+        else {
+            const double step=remainder(angle-last,2*M_PI)*turn;
+            assert(step>0 && step<M_PI/2);
+            total+=step;
+        }
+        last=angle;
+        usleep(33000);
+    }
+    const double expected=(double)(now-started)*2*M_PI/STICK_CIRCLE_US;
+    assert(fabs(total-expected)<0.2 && total>4*M_PI);
+    held[key]=false;
+    assert(pad_read_state(1,&data)==0);
 }
 
 int main(void) {
@@ -189,8 +219,20 @@ int main(void) {
     gamepad=NULL;
     assert(SDL_DetachVirtualJoystick(second_id));
     assert(SDL_DetachVirtualJoystick(id));
+    /* Linux fork: the wheel keys (issue #93) take the left stick round while they are held. */
+    bool *const held=(bool *)(uintptr_t)SDL_GetKeyboardState(NULL);
+    turn_check(held,SDL_SCANCODE_Z,-1);
+    turn_check(held,SDL_SCANCODE_X,1);
+    held[SDL_SCANCODE_W]=true; /* walking at the same time: the wheel key wins */
+    turn_check(held,SDL_SCANCODE_Z,-1);
+    held[SDL_SCANCODE_Z]=held[SDL_SCANCODE_X]=true; /* both: neither turns, W still walks */
+    usleep(80000);
+    assert(pad_read_state(1,&data)==0);
+    assert(pad_read_state(1,&data)==0 && data.left_x==128 && data.left_y==0);
+    held[SDL_SCANCODE_W]=held[SDL_SCANCODE_Z]=held[SDL_SCANCODE_X]=false;
+    assert(pad_read_state(1,&data)==0 && data.left_x==128 && data.left_y==128);
     SDL_Quit();
     unlink(path);
     unlink(config);
-    puts("PASS: pad ABI, debug camera chord, left/right clicks, SDL touch, vibration controls, overlay capture, second gamepad, mirrored keys and wheel");
+    puts("PASS: pad ABI, debug camera chord, left/right clicks, SDL touch, vibration controls, overlay capture, second gamepad, mirrored keys and wheel, wheel turning keys");
 }
